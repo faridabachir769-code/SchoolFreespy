@@ -13,11 +13,17 @@ from datetime import date
 from typing import Any
 
 from scolarite.erreurs import ElementIntrouvableError, StockageError
-from scolarite.modeles import Filiere, Versement
+from scolarite.modeles import Etudiant, Filiere, Inscription, StatutInscription, Versement
 from scolarite.stockage import Stockage
 from scolarite.stockage_sqlite import StockageSqlite
 
 SCHEMA_POSTGRES = """
+CREATE TABLE IF NOT EXISTS etudiant (
+    matricule TEXT PRIMARY KEY CHECK (length(trim(matricule)) > 0),
+    nom       TEXT NOT NULL CHECK (length(trim(nom)) > 0),
+    prenom    TEXT NOT NULL CHECK (length(trim(prenom)) > 0)
+);
+
 CREATE TABLE IF NOT EXISTS filiere (
     id    SERIAL PRIMARY KEY,
     nom   TEXT    NOT NULL UNIQUE CHECK (length(trim(nom)) > 0),
@@ -26,7 +32,7 @@ CREATE TABLE IF NOT EXISTS filiere (
 
 CREATE TABLE IF NOT EXISTS inscription (
     id          SERIAL PRIMARY KEY,
-    matricule   TEXT    NOT NULL CHECK (length(trim(matricule)) > 0),
+    matricule   TEXT    NOT NULL REFERENCES etudiant(matricule),
     annee       TEXT    NOT NULL,
     statut      TEXT    NOT NULL DEFAULT 'en_attente'
                 CHECK (statut IN ('en_attente', 'validee', 'soldee')),
@@ -76,6 +82,96 @@ class StockagePostgres(Stockage):
         except Exception as erreur:  # noqa: BLE001 - psycopg.Error importé à la demande
             self._connexion.rollback()
             raise StockageError(f"Requête PostgreSQL refusée : {erreur}") from erreur
+
+    # --- Étudiants ------------------------------------------------------
+    def enregistrer_etudiant(self, etudiant: Etudiant) -> Etudiant:
+        """Enregistre un étudiant (le matricule doit être nouveau)."""
+        self._executer(
+            "INSERT INTO etudiant (matricule, nom, prenom) VALUES (%s, %s, %s)",
+            (etudiant.matricule, etudiant.nom, etudiant.prenom),
+        )
+        return etudiant
+
+    def retrouver_etudiant(self, matricule: str) -> Etudiant:
+        """Retrouve un étudiant par son matricule."""
+        lignes = self._executer(
+            "SELECT matricule, nom, prenom FROM etudiant WHERE matricule = %s", (matricule,)
+        )
+        if not lignes:
+            raise ElementIntrouvableError(f"Aucun étudiant avec le matricule {matricule}.")
+        return self._ligne_vers_etudiant(lignes[0])
+
+    def lister_etudiants(self) -> list[Etudiant]:
+        """Liste tous les étudiants, triés par nom puis prénom."""
+        lignes = self._executer("SELECT matricule, nom, prenom FROM etudiant ORDER BY nom, prenom")
+        return [self._ligne_vers_etudiant(ligne) for ligne in lignes]
+
+    def modifier_etudiant(self, etudiant: Etudiant) -> None:
+        """Modifie le nom et le prénom d'un étudiant existant."""
+        self._executer(
+            "UPDATE etudiant SET nom = %s, prenom = %s WHERE matricule = %s",
+            (etudiant.nom, etudiant.prenom, etudiant.matricule),
+        )
+        if self._ligne_modifiees == 0:
+            raise ElementIntrouvableError(f"Aucun étudiant avec le matricule {etudiant.matricule}.")
+
+    # --- Inscriptions ---------------------------------------------------
+    _SELECT_INSCRIPTION = (
+        "SELECT i.id, e.matricule, e.nom, e.prenom, i.filiere_id, i.annee, i.statut "
+        "FROM inscription i JOIN etudiant e ON e.matricule = i.matricule "
+    )
+
+    def rechercher_inscription(self, matricule: str, annee: str) -> Inscription | None:
+        """Renvoie l'inscription d'un étudiant pour une année, ou None."""
+        lignes = self._executer(
+            self._SELECT_INSCRIPTION + "WHERE i.matricule = %s AND i.annee = %s",
+            (matricule, annee),
+        )
+        return self._ligne_vers_inscription(lignes[0]) if lignes else None
+
+    def retrouver_inscription(self, inscription_id: int) -> Inscription:
+        """Retrouve une inscription par son identifiant."""
+        lignes = self._executer(self._SELECT_INSCRIPTION + "WHERE i.id = %s", (inscription_id,))
+        if not lignes:
+            raise ElementIntrouvableError(f"Aucune inscription avec l'id {inscription_id}.")
+        return self._ligne_vers_inscription(lignes[0])
+
+    def lister_inscriptions(self, annee: str | None = None) -> list[Inscription]:
+        """Liste les inscriptions, éventuellement pour une seule année."""
+        lignes = self._executer(
+            self._SELECT_INSCRIPTION
+            + "WHERE (%s::text IS NULL OR i.annee = %s::text) ORDER BY i.annee, e.nom, i.id",
+            (annee, annee),
+        )
+        return [self._ligne_vers_inscription(ligne) for ligne in lignes]
+
+    def modifier_statut(self, inscription_id: int, statut: StatutInscription) -> None:
+        """Change le statut d'une inscription."""
+        self._executer(
+            "UPDATE inscription SET statut = %s WHERE id = %s", (statut.value, inscription_id)
+        )
+        if self._ligne_modifiees == 0:
+            raise ElementIntrouvableError(f"Aucune inscription avec l'id {inscription_id}.")
+
+    def _inserer_inscription(self, inscription: Inscription) -> Inscription:
+        """Insère une inscription."""
+        lignes = self._executer(
+            "INSERT INTO inscription (matricule, annee, statut, filiere_id) "
+            "VALUES (%s, %s, %s, %s) RETURNING id",
+            (
+                inscription.matricule,
+                inscription.annee_universitaire,
+                inscription.statut.value,
+                inscription.filiere_id,
+            ),
+        )
+        return Inscription(
+            etudiant=inscription.etudiant,
+            filiere_id=inscription.filiere_id,
+            annee_universitaire=inscription.annee_universitaire,
+            statut=inscription.statut,
+            id=lignes[0][0],
+        )
 
     # --- Filières -------------------------------------------------------
     def enregistrer_filiere(self, filiere: Filiere) -> Filiere:
