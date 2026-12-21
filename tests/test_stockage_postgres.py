@@ -2,7 +2,8 @@
 
 Ces tests sont sautés automatiquement si DATABASE_URL n'est pas défini.
 ATTENTION : chaque test VIDE les tables
-de la base visée (versement, inscription, filiere, etudiant). Utilise une base de test (scolarite_test), jamais une vraie.
+de la base visée (versement, inscription, filiere, etudiant).
+Utilise une base de test (scolarite_test), jamais une vraie.
 """
 
 import os
