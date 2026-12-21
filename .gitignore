@@ -1,6 +1,14 @@
 .venv/
-_pycache_/
+__pycache__/
 *.pyc
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 *.db
+*.sqlite3
+.env
+# fichiers produits par l'application (graphiques, exports, journaux)
+sorties/
+*.log
