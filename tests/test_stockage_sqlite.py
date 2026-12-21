@@ -111,13 +111,18 @@ def test_r2_modification_verifiee(stockage: StockageSqlite) -> None:
     )
     # 50 000 -> 60 000 : total 100 000, accepté ; -> 70 000 : total 110 000, refusé
     stockage.modifier_versement(
-        Versement(id=premier.id, inscription_id=inscription, montant=60_000,
-                  date_versement=date.today())
+        Versement(
+            id=premier.id, inscription_id=inscription, montant=60_000, date_versement=date.today()
+        )
     )
     with pytest.raises(VersementTropEleveError):
         stockage.modifier_versement(
-            Versement(id=premier.id, inscription_id=inscription, montant=70_000,
-                      date_versement=date.today())
+            Versement(
+                id=premier.id,
+                inscription_id=inscription,
+                montant=70_000,
+                date_versement=date.today(),
+            )
         )
 
 
@@ -219,7 +224,9 @@ def test_inscription_pour_etudiant_inexistant(stockage: StockageSqlite) -> None:
     filiere = stockage.enregistrer_filiere(Filiere("Droit", 1000))
     assert filiere.id is not None
     with pytest.raises(ElementIntrouvableError):
-        stockage.enregistrer_inscription(Inscription(Etudiant("M9", "A", "B"), filiere.id, "2026-2027"))
+        stockage.enregistrer_inscription(
+            Inscription(Etudiant("M9", "A", "B"), filiere.id, "2026-2027")
+        )
 
 
 def test_modifier_statut_et_lister_par_annee(stockage: StockageSqlite) -> None:

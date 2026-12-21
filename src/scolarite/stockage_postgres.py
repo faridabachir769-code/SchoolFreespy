@@ -276,7 +276,9 @@ class StockagePostgres(Stockage):
     def _ligne_vers_versement(ligne: tuple[Any, ...]) -> Versement:
         """Transforme une ligne de la base en objet Versement."""
         valeur: date = ligne[3]
-        return Versement(id=ligne[0], inscription_id=ligne[1], montant=ligne[2], date_versement=valeur)
+        return Versement(
+            id=ligne[0], inscription_id=ligne[1], montant=ligne[2], date_versement=valeur
+        )
 
 
 def creer_stockage() -> Stockage:

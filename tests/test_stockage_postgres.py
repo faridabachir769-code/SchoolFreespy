@@ -95,13 +95,18 @@ def test_r2_modification_verifiee(stockage) -> None:  # type: ignore[no-untyped-
         Versement(inscription_id=inscription, montant=40_000, date_versement=date.today())
     )
     stockage.modifier_versement(
-        Versement(id=premier.id, inscription_id=inscription, montant=60_000,
-                  date_versement=date.today())
+        Versement(
+            id=premier.id, inscription_id=inscription, montant=60_000, date_versement=date.today()
+        )
     )
     with pytest.raises(VersementTropEleveError):
         stockage.modifier_versement(
-            Versement(id=premier.id, inscription_id=inscription, montant=70_000,
-                      date_versement=date.today())
+            Versement(
+                id=premier.id,
+                inscription_id=inscription,
+                montant=70_000,
+                date_versement=date.today(),
+            )
         )
 
 

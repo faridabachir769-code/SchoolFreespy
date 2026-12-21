@@ -127,7 +127,8 @@ class StockageSqlite(Stockage):
     def lister_inscriptions(self, annee: str | None = None) -> list[Inscription]:
         """Liste les inscriptions, éventuellement pour une seule année."""
         lignes = self._connexion.execute(
-            self._SELECT_INSCRIPTION + "WHERE (? IS NULL OR i.annee = ?) ORDER BY i.annee, e.nom, i.id",
+            self._SELECT_INSCRIPTION
+            + "WHERE (? IS NULL OR i.annee = ?) ORDER BY i.annee, e.nom, i.id",
             (annee, annee),
         ).fetchall()
         return [self._ligne_vers_inscription(ligne) for ligne in lignes]
