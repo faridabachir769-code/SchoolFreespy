@@ -1,17 +1,38 @@
-"""Contrat de stockage (classe abstraite) et règle R2.
+"""Contrat de stockage (classe abstraite) et règles R1, R2 et R5.
 
-La règle R2 (le total des versements ne dépasse jamais les frais dus) est
-écrite une seule fois ici : SQLite et PostgreSQL en héritent.
+Les règles sont écrites une seule fois ici : SQLite et PostgreSQL en héritent.
 """
 
 from abc import ABC, abstractmethod
+from typing import Any
 
-from scolarite.erreurs import VersementTropEleveError
-from scolarite.modeles import Filiere, Versement
+from scolarite.erreurs import InscriptionDoubleError, VersementTropEleveError
+from scolarite.modeles import Etudiant, Filiere, Inscription, StatutInscription, Versement
 
 
 class Stockage(ABC):
     """Contrat que toute implémentation de stockage doit respecter."""
+
+    @abstractmethod
+    def fermer(self) -> None:
+        """Ferme la connexion."""
+
+    # --- Étudiants ------------------------------------------------------
+    @abstractmethod
+    def enregistrer_etudiant(self, etudiant: Etudiant) -> Etudiant:
+        """Enregistre un étudiant (le matricule doit être nouveau)."""
+
+    @abstractmethod
+    def retrouver_etudiant(self, matricule: str) -> Etudiant:
+        """Retrouve un étudiant (ElementIntrouvableError s'il n'existe pas)."""
+
+    @abstractmethod
+    def lister_etudiants(self) -> list[Etudiant]:
+        """Liste tous les étudiants, triés par nom puis prénom."""
+
+    @abstractmethod
+    def modifier_etudiant(self, etudiant: Etudiant) -> None:
+        """Modifie le nom et le prénom d'un étudiant existant."""
 
     # --- Filières -------------------------------------------------------
     @abstractmethod
@@ -29,6 +50,27 @@ class Stockage(ABC):
     @abstractmethod
     def modifier_filiere(self, filiere: Filiere) -> None:
         """Modifie une filière existante (identifiée par son id)."""
+
+    # --- Inscriptions ---------------------------------------------------
+    @abstractmethod
+    def rechercher_inscription(self, matricule: str, annee: str) -> Inscription | None:
+        """Renvoie l'inscription d'un étudiant pour une année, ou None."""
+
+    @abstractmethod
+    def retrouver_inscription(self, inscription_id: int) -> Inscription:
+        """Retrouve une inscription (ElementIntrouvableError si elle n'existe pas)."""
+
+    @abstractmethod
+    def lister_inscriptions(self, annee: str | None = None) -> list[Inscription]:
+        """Liste les inscriptions, éventuellement pour une seule année."""
+
+    @abstractmethod
+    def modifier_statut(self, inscription_id: int, statut: StatutInscription) -> None:
+        """Change le statut d'une inscription."""
+
+    @abstractmethod
+    def _inserer_inscription(self, inscription: Inscription) -> Inscription:
+        """Insère l'inscription en base (sans contrôle de règle)."""
 
     # --- Versements -----------------------------------------------------
     @abstractmethod
@@ -55,7 +97,22 @@ class Stockage(ABC):
     def _mettre_a_jour_versement(self, versement: Versement) -> None:
         """Met à jour le versement en base (sans contrôle de règle)."""
 
-    # --- Opérations qui appliquent la règle R2 ---------------------------
+    # --- Opérations qui appliquent les règles ----------------------------
+    def enregistrer_inscription(self, inscription: Inscription) -> Inscription:
+        """Enregistre une inscription après avoir vérifié R5 puis R1.
+
+        R5 : l'étudiant et la filière doivent exister.
+        R1 : une seule inscription par étudiant et par année universitaire.
+        """
+        self.retrouver_etudiant(inscription.matricule)
+        self.retrouver_filiere(inscription.filiere_id)
+        if self.rechercher_inscription(inscription.matricule, inscription.annee_universitaire):
+            raise InscriptionDoubleError(
+                f"L'étudiant {inscription.matricule} est déjà inscrit "
+                f"pour {inscription.annee_universitaire}."
+            )
+        return self._inserer_inscription(inscription)
+
     def enregistrer_versement(self, versement: Versement) -> Versement:
         """Enregistre un versement après avoir vérifié R2."""
         self._verifier_r2(versement)
@@ -79,3 +136,19 @@ class Stockage(ABC):
                 f"Versement refusé : {deja_verse} déjà versés + {versement.montant} "
                 f"dépasse les frais dus ({dus})."
             )
+
+    @staticmethod
+    def _ligne_vers_etudiant(ligne: tuple[Any, ...]) -> Etudiant:
+        """Transforme (matricule, nom, prenom) en Etudiant."""
+        return Etudiant(ligne[0], ligne[1], ligne[2])
+
+    @staticmethod
+    def _ligne_vers_inscription(ligne: tuple[Any, ...]) -> Inscription:
+        """Transforme (id, matricule, nom, prenom, filiere_id, annee, statut) en Inscription."""
+        return Inscription(
+            id=ligne[0],
+            etudiant=Etudiant(ligne[1], ligne[2], ligne[3]),
+            filiere_id=ligne[4],
+            annee_universitaire=ligne[5],
+            statut=StatutInscription(ligne[6]),
+        )

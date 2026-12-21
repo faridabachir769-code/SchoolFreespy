@@ -1,8 +1,8 @@
 """Tests du stockage PostgreSQL.
 
 Ces tests sont sautés automatiquement si DATABASE_URL n'est pas défini.
-ATTENTION : chaque test VIDE les tables filiere, inscription et versement
-de la base visée. Utilise une base de test (scolarite_test), jamais une vraie.
+ATTENTION : chaque test VIDE les tables
+de la base visée (versement, inscription, filiere, etudiant). Utilise une base de test (scolarite_test), jamais une vraie.
 """
 
 import os
@@ -16,7 +16,7 @@ from scolarite.erreurs import (
     StockageError,
     VersementTropEleveError,
 )
-from scolarite.modeles import Filiere, Versement
+from scolarite.modeles import Etudiant, Filiere, Inscription, Versement
 
 URL = os.environ.get("DATABASE_URL")
 
@@ -29,19 +29,17 @@ def stockage() -> Iterator["StockagePostgres"]:  # type: ignore[name-defined]  #
 
     assert URL is not None
     base = StockagePostgres(URL)
-    base._executer("TRUNCATE versement, inscription, filiere RESTART IDENTITY CASCADE")  # noqa: SLF001
+    base._executer("TRUNCATE versement, inscription, filiere, etudiant RESTART IDENTITY CASCADE")  # noqa: SLF001
     yield base
     base.fermer()
 
 
 def creer_inscription(stockage, frais: int = 100_000) -> int:  # type: ignore[no-untyped-def]
-    """Crée une filière et une inscription minimale ; renvoie l'id de l'inscription."""
+    """Crée un étudiant, une filière et une inscription ; renvoie l'id de l'inscription."""
     filiere = stockage.enregistrer_filiere(Filiere(nom="Informatique", frais=frais))
-    lignes = stockage._executer(  # noqa: SLF001
-        "INSERT INTO inscription (matricule, annee, filiere_id) VALUES (%s, %s, %s) RETURNING id",
-        ("M001", "2026-2027", filiere.id),
-    )
-    return int(lignes[0][0])
+    etudiant = stockage.enregistrer_etudiant(Etudiant("M001", "Moussa", "Ali"))
+    inscription = stockage.enregistrer_inscription(Inscription(etudiant, filiere.id, "2026-2027"))
+    return int(inscription.id)
 
 
 def test_enregistrer_et_retrouver_filiere(stockage) -> None:  # type: ignore[no-untyped-def]
@@ -124,3 +122,22 @@ def test_lister_versements_ordre_chronologique(stockage) -> None:  # type: ignor
     )
     dates = [v.date_versement for v in stockage.lister_versements(inscription)]
     assert dates == [date(2026, 10, 1), date(2026, 11, 2)]
+
+
+def test_r1_inscription_double_refusee(stockage) -> None:  # type: ignore[no-untyped-def]
+    from scolarite.erreurs import InscriptionDoubleError
+
+    creer_inscription(stockage)
+    filiere = stockage.lister_filieres()[0]
+    with pytest.raises(InscriptionDoubleError):
+        stockage.enregistrer_inscription(
+            Inscription(stockage.retrouver_etudiant("M001"), filiere.id, "2026-2027")
+        )
+
+
+def test_modifier_statut(stockage) -> None:  # type: ignore[no-untyped-def]
+    from scolarite.modeles import StatutInscription
+
+    inscription_id = creer_inscription(stockage)
+    stockage.modifier_statut(inscription_id, StatutInscription.VALIDEE)
+    assert stockage.retrouver_inscription(inscription_id).statut is StatutInscription.VALIDEE

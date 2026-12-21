@@ -1,21 +1,29 @@
-"""Exceptions de l'application."""
+"""Hiérarchie d'exceptions propre à l'application.
+
+Toutes les erreurs héritent de ScolariteError : le menu n'a besoin de
+capturer que cette classe (jamais Exception) pour afficher un message clair.
+"""
 
 
-class ErreurScolarite(Exception):
+class ScolariteError(Exception):
     """Exception de base de l'application."""
 
 
-class DonneeInvalideError(ErreurScolarite):
-    """Une valeur fournie est incohérente (nom vide, montant négatif...)."""
+class DonneeInvalideError(ScolariteError):
+    """Une valeur fournie est incohérente (vide, négative, mal formée...)."""
 
 
-class VersementTropEleveError(ErreurScolarite):
-    """Le total des versements dépasserait les frais dus (règle R2)."""
+class InscriptionDoubleError(ScolariteError):
+    """R1 : l'étudiant a déjà une inscription pour cette année universitaire."""
 
 
-class ElementIntrouvableError(ErreurScolarite):
+class VersementTropEleveError(ScolariteError):
+    """R2 : le total des versements dépasserait les frais dus."""
+
+
+class ElementIntrouvableError(ScolariteError):
     """L'élément demandé n'existe pas dans le stockage."""
 
 
-class StockageError(ErreurScolarite):
+class StockageError(ScolariteError):
     """Une opération de stockage a échoué (contrainte, connexion...)."""

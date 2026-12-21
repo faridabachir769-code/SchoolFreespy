@@ -9,10 +9,11 @@ import pytest
 
 from scolarite.erreurs import (
     ElementIntrouvableError,
+    InscriptionDoubleError,
     StockageError,
     VersementTropEleveError,
 )
-from scolarite.modeles import Filiere, Versement
+from scolarite.modeles import Etudiant, Filiere, Inscription, StatutInscription, Versement
 from scolarite.stockage_postgres import creer_stockage
 from scolarite.stockage_sqlite import StockageSqlite
 
@@ -25,16 +26,13 @@ def stockage(tmp_path: Path) -> Iterator[StockageSqlite]:
 
 
 def creer_inscription(stockage: StockageSqlite, frais: int = 100_000) -> int:
-    """Crée une filière et une inscription minimale ; renvoie l'id de l'inscription."""
+    """Crée un étudiant, une filière et une inscription ; renvoie l'id de l'inscription."""
     filiere = stockage.enregistrer_filiere(Filiere(nom="Informatique", frais=frais))
-    connexion = stockage._connexion  # noqa: SLF001 - l'inscription est la partie de Hanifa
-    with connexion:
-        curseur = connexion.execute(
-            "INSERT INTO inscription (matricule, annee, filiere_id) VALUES (?, ?, ?)",
-            ("M001", "2026-2027", filiere.id),
-        )
-    assert curseur.lastrowid is not None
-    return curseur.lastrowid
+    etudiant = stockage.enregistrer_etudiant(Etudiant("M001", "Moussa", "Ali"))
+    assert filiere.id is not None
+    inscription = stockage.enregistrer_inscription(Inscription(etudiant, filiere.id, "2026-2027"))
+    assert inscription.id is not None
+    return inscription.id
 
 
 def test_enregistrer_et_retrouver_filiere(stockage: StockageSqlite) -> None:
@@ -180,3 +178,65 @@ def test_postgres_sans_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(StockageError):
         creer_stockage()
+
+
+def test_enregistrer_et_retrouver_etudiant(stockage: StockageSqlite) -> None:
+    stockage.enregistrer_etudiant(Etudiant("M001", "Moussa", "Ali"))
+    assert stockage.retrouver_etudiant("M001").nom == "MOUSSA"
+    with pytest.raises(ElementIntrouvableError):
+        stockage.retrouver_etudiant("M999")
+
+
+def test_matricule_en_double_refuse(stockage: StockageSqlite) -> None:
+    stockage.enregistrer_etudiant(Etudiant("M001", "A", "B"))
+    with pytest.raises(StockageError):
+        stockage.enregistrer_etudiant(Etudiant("M001", "C", "D"))
+
+
+def test_modifier_et_lister_etudiants(stockage: StockageSqlite) -> None:
+    stockage.enregistrer_etudiant(Etudiant("M002", "Zongo", "Paul"))
+    stockage.enregistrer_etudiant(Etudiant("M001", "Abdou", "Ali"))
+    stockage.modifier_etudiant(Etudiant("M002", "Zongo", "Pierre"))
+    assert [(e.matricule, e.prenom) for e in stockage.lister_etudiants()] == [
+        ("M001", "Ali"),
+        ("M002", "Pierre"),
+    ]
+    with pytest.raises(ElementIntrouvableError):
+        stockage.modifier_etudiant(Etudiant("M999", "X", "Y"))
+
+
+def test_r1_inscription_double_refusee(stockage: StockageSqlite) -> None:
+    creer_inscription(stockage)
+    filiere = stockage.lister_filieres()[0]
+    assert filiere.id is not None
+    with pytest.raises(InscriptionDoubleError):
+        stockage.enregistrer_inscription(
+            Inscription(stockage.retrouver_etudiant("M001"), filiere.id, "2026-2027")
+        )
+
+
+def test_inscription_pour_etudiant_inexistant(stockage: StockageSqlite) -> None:
+    filiere = stockage.enregistrer_filiere(Filiere("Droit", 1000))
+    assert filiere.id is not None
+    with pytest.raises(ElementIntrouvableError):
+        stockage.enregistrer_inscription(Inscription(Etudiant("M9", "A", "B"), filiere.id, "2026-2027"))
+
+
+def test_modifier_statut_et_lister_par_annee(stockage: StockageSqlite) -> None:
+    inscription_id = creer_inscription(stockage)
+    stockage.modifier_statut(inscription_id, StatutInscription.SOLDEE)
+    assert stockage.retrouver_inscription(inscription_id).statut is StatutInscription.SOLDEE
+    assert len(stockage.lister_inscriptions("2026-2027")) == 1
+    assert stockage.lister_inscriptions("2030-2031") == []
+    with pytest.raises(ElementIntrouvableError):
+        stockage.modifier_statut(999, StatutInscription.SOLDEE)
+
+
+def test_contrainte_unique_de_la_base(stockage: StockageSqlite) -> None:
+    """La base refuse elle-même un doublon (matricule, année)."""
+    creer_inscription(stockage)
+    with pytest.raises(sqlite3.IntegrityError):
+        stockage._connexion.execute(  # noqa: SLF001
+            "INSERT INTO inscription (matricule, annee, filiere_id) VALUES (?, ?, ?)",
+            ("M001", "2026-2027", 1),
+        )
