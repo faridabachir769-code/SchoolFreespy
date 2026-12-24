@@ -27,3 +27,7 @@ class ElementIntrouvableError(ScolariteError):
 
 class StockageError(ScolariteError):
     """Une opération de stockage a échoué (contrainte, connexion...)."""
+
+
+class FichierError(ScolariteError):
+    """Un fichier est introuvable, illisible ou mal formé (import, export)."""
