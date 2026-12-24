@@ -2,8 +2,12 @@
 
 import pytest
 
-from scolarite.erreurs import DonneeInvalideError, ScolariteError
-from scolarite.erreurs import InscriptionDoubleError, VersementTropEleveError
+from scolarite.erreurs import (
+    DonneeInvalideError,
+    InscriptionDoubleError,
+    ScolariteError,
+    VersementTropEleveError,
+)
 from scolarite.modeles import Etudiant, Inscription, StatutInscription
 
 ANNEE = "2026-2027"

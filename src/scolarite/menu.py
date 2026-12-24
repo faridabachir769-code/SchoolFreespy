@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import date
 
 from scolarite.erreurs import DonneeInvalideError, ScolariteError
+from scolarite.menu_donnees import ENTREES_DONNEES
 from scolarite.modeles import Etudiant, Filiere
 from scolarite.registre import RegistreInscriptions
 from scolarite.stockage_postgres import creer_stockage
@@ -161,7 +162,8 @@ def lister_versements(registre: RegistreInscriptions) -> None:
     for v in stockage.lister_versements(inscription_id):
         print(f"{v.date_versement}  {_fcfa(v.montant)}")
     print(
-        f"Statut : {inscription.statut.libelle} - versé {_fcfa(stockage.total_verse(inscription_id))}, "
+        f"Statut : {inscription.statut.libelle} - "
+        f"versé {_fcfa(stockage.total_verse(inscription_id))}, "
         f"reste {_fcfa(stockage.reste_a_payer(inscription_id))}"
     )
 
@@ -180,6 +182,9 @@ ENTREES: dict[str, tuple[str, Action]] = {
     "10": ("Enregistrer un versement", ajouter_versement),
     "11": ("Voir les versements d'une inscription", lister_versements),
 }
+
+
+ENTREES.update(ENTREES_DONNEES)
 
 
 def boucle(registre: RegistreInscriptions) -> None:
