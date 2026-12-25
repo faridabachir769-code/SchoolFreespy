@@ -12,13 +12,15 @@ from scolarite.stockage_sqlite import StockageSqlite
 DONNEES = Path(__file__).resolve().parent.parent / "donnees"
 
 
-def lancer(monkeypatch: pytest.MonkeyPatch, saisies: list[str]) -> RegistreInscriptions:
-    """Fait tourner le menu avec des saisies simulées et renvoie le registre utilisé."""
+def lancer(monkeypatch: pytest.MonkeyPatch, saisies: list[str]) -> None:
+    """Fait tourner le menu avec des saisies simulées, puis ferme la base."""
     reponses = iter(saisies)
     monkeypatch.setattr("builtins.input", lambda _invite="": next(reponses))
-    registre = RegistreInscriptions(StockageSqlite(":memory:"))
-    boucle(registre)
-    return registre
+    stockage = StockageSqlite(":memory:")
+    try:
+        boucle(RegistreInscriptions(stockage))
+    finally:
+        stockage.fermer()
 
 
 def test_les_nouvelles_entrees_sont_dans_le_menu() -> None:
