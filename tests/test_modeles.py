@@ -47,3 +47,13 @@ def test_versement_date_future_refusee() -> None:
     demain = date.today() + timedelta(days=1)
     with pytest.raises(DonneeInvalideError):
         Versement(inscription_id=1, montant=1000, date_versement=demain)
+
+
+def test_filiere_nom_avec_un_chiffre_accepte() -> None:
+    filiere = Filiere(nom="Informatique Licence 3", frais=250_000)
+    assert filiere.nom == "Informatique Licence 3"
+
+
+def test_filiere_nom_avec_plusieurs_chiffres_refuse() -> None:
+    with pytest.raises(DonneeInvalideError):
+        Filiere(nom="Informatique Licence 3444", frais=250_000)

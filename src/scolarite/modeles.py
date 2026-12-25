@@ -151,6 +151,8 @@ class Filiere:
         """Refuse un nom vide ou des frais qui ne sont pas strictement positifs."""
         if not self.nom or not self.nom.strip():
             raise DonneeInvalideError("Le nom de la filière ne peut pas être vide.")
+        if re.search(r"\d{2,}", self.nom):
+            raise DonneeInvalideError("Un seul chiffre à la suite est permis dans le nom.")
         if isinstance(self.frais, bool) or not isinstance(self.frais, int):
             raise DonneeInvalideError("Les frais doivent être un nombre entier.")
         if self.frais <= 0:
