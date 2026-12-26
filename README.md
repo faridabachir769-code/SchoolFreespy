@@ -26,7 +26,7 @@ uv run pytest
 uv run scolarite
 ```
 
-La commande `uv run scolarite` lance le menu. La tâche automatique se lance avec une commande distincte (voir plus bas).
+La commande `uv run scolarite` lance le menu. Au premier lancement, elle demande de créer un compte ; ensuite, de se connecter. La tâche automatique se lance avec une commande distincte (voir plus bas).
 
 ### Choix du stockage (variables d'environnement)
 
@@ -91,6 +91,9 @@ Pour une exécution hebdomadaire, la commande peut être planifiée avec le plan
 | 13 | Exporter le bilan (JSON ou CSV) |
 | 14 | Afficher les statistiques par filière |
 | 15 | Générer les graphiques |
+| 16 | Supprimer un étudiant (avec confirmation) |
+| 17 | Corbeille : voir et restaurer |
+| 18 | Rechercher un étudiant |
 | 0 | Quitter |
 
 Le menu se réaffiche après chaque opération. Une saisie incorrecte ne provoque jamais l'arrêt du programme ni l'affichage d'une trace d'appels.

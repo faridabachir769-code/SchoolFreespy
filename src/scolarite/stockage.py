@@ -34,6 +34,32 @@ class Stockage(ABC):
     def modifier_etudiant(self, etudiant: Etudiant) -> None:
         """Modifie le nom et le prénom d'un étudiant existant."""
 
+    # --- Utilisateurs ---------------------------------------------------
+    @abstractmethod
+    def compter_utilisateurs(self) -> int:
+        """Renvoie le nombre de comptes."""
+
+    @abstractmethod
+    def enregistrer_utilisateur(self, identifiant: str, sel: str, empreinte: str) -> None:
+        """Enregistre un compte (l'identifiant doit être nouveau)."""
+
+    @abstractmethod
+    def retrouver_utilisateur(self, identifiant: str) -> tuple[str, str] | None:
+        """Renvoie (sel, empreinte) du compte, ou None."""
+
+    # --- Corbeille ------------------------------------------------------
+    @abstractmethod
+    def supprimer_etudiant(self, matricule: str) -> None:
+        """Met un étudiant à la corbeille (ses inscriptions sont conservées, mais masquées)."""
+
+    @abstractmethod
+    def restaurer_etudiant(self, matricule: str) -> None:
+        """Sort un étudiant de la corbeille."""
+
+    @abstractmethod
+    def lister_corbeille(self) -> list[tuple[Etudiant, str]]:
+        """Liste les étudiants supprimés avec leur date de suppression (AAAA-MM-JJ)."""
+
     # --- Filières -------------------------------------------------------
     @abstractmethod
     def enregistrer_filiere(self, filiere: Filiere) -> Filiere:

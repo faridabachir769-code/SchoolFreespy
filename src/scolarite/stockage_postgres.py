@@ -24,6 +24,17 @@ CREATE TABLE IF NOT EXISTS etudiant (
     prenom    TEXT NOT NULL CHECK (length(trim(prenom)) > 0)
 );
 
+CREATE TABLE IF NOT EXISTS corbeille (
+    matricule        TEXT PRIMARY KEY REFERENCES etudiant(matricule),
+    date_suppression TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS utilisateur (
+    identifiant TEXT PRIMARY KEY,
+    sel         TEXT NOT NULL,
+    empreinte   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS filiere (
     id    SERIAL PRIMARY KEY,
     nom   TEXT    NOT NULL UNIQUE CHECK (length(trim(nom)) > 0),
@@ -95,7 +106,9 @@ class StockagePostgres(Stockage):
     def retrouver_etudiant(self, matricule: str) -> Etudiant:
         """Retrouve un étudiant par son matricule."""
         lignes = self._executer(
-            "SELECT matricule, nom, prenom FROM etudiant WHERE matricule = %s", (matricule,)
+            "SELECT matricule, nom, prenom FROM etudiant WHERE matricule = %s "
+            "AND matricule NOT IN (SELECT matricule FROM corbeille)",
+            (matricule,),
         )
         if not lignes:
             raise ElementIntrouvableError(f"Aucun étudiant avec le matricule {matricule}.")
@@ -103,7 +116,10 @@ class StockagePostgres(Stockage):
 
     def lister_etudiants(self) -> list[Etudiant]:
         """Liste tous les étudiants, triés par nom puis prénom."""
-        lignes = self._executer("SELECT matricule, nom, prenom FROM etudiant ORDER BY nom, prenom")
+        lignes = self._executer(
+            "SELECT matricule, nom, prenom FROM etudiant "
+            "WHERE matricule NOT IN (SELECT matricule FROM corbeille) ORDER BY nom, prenom"
+        )
         return [self._ligne_vers_etudiant(ligne) for ligne in lignes]
 
     def modifier_etudiant(self, etudiant: Etudiant) -> None:
@@ -115,10 +131,53 @@ class StockagePostgres(Stockage):
         if self._ligne_modifiees == 0:
             raise ElementIntrouvableError(f"Aucun étudiant avec le matricule {etudiant.matricule}.")
 
+    # --- Utilisateurs ---------------------------------------------------
+    def compter_utilisateurs(self) -> int:
+        """Renvoie le nombre de comptes."""
+        return int(self._executer("SELECT COUNT(*) FROM utilisateur")[0][0])
+
+    def enregistrer_utilisateur(self, identifiant: str, sel: str, empreinte: str) -> None:
+        """Enregistre un compte."""
+        self._executer(
+            "INSERT INTO utilisateur (identifiant, sel, empreinte) VALUES (%s, %s, %s)",
+            (identifiant, sel, empreinte),
+        )
+
+    def retrouver_utilisateur(self, identifiant: str) -> tuple[str, str] | None:
+        """Renvoie (sel, empreinte) du compte, ou None."""
+        lignes = self._executer(
+            "SELECT sel, empreinte FROM utilisateur WHERE identifiant = %s", (identifiant,)
+        )
+        return (lignes[0][0], lignes[0][1]) if lignes else None
+
+    # --- Corbeille ------------------------------------------------------
+    def supprimer_etudiant(self, matricule: str) -> None:
+        """Met un étudiant à la corbeille."""
+        self.retrouver_etudiant(matricule)  # erreur si inconnu ou déjà supprimé
+        self._executer(
+            "INSERT INTO corbeille (matricule, date_suppression) VALUES (%s, %s)",
+            (matricule, date.today().isoformat()),
+        )
+
+    def restaurer_etudiant(self, matricule: str) -> None:
+        """Sort un étudiant de la corbeille."""
+        self._executer("DELETE FROM corbeille WHERE matricule = %s", (matricule,))
+        if self._ligne_modifiees == 0:
+            raise ElementIntrouvableError(f"Le matricule {matricule} n'est pas dans la corbeille.")
+
+    def lister_corbeille(self) -> list[tuple[Etudiant, str]]:
+        """Liste les étudiants supprimés avec leur date de suppression."""
+        lignes = self._executer(
+            "SELECT e.matricule, e.nom, e.prenom, c.date_suppression "
+            "FROM corbeille c JOIN etudiant e ON e.matricule = c.matricule ORDER BY e.nom, e.prenom"
+        )
+        return [(self._ligne_vers_etudiant(ligne), ligne[3]) for ligne in lignes]
+
     # --- Inscriptions ---------------------------------------------------
     _SELECT_INSCRIPTION = (
         "SELECT i.id, e.matricule, e.nom, e.prenom, i.filiere_id, i.annee, i.statut "
         "FROM inscription i JOIN etudiant e ON e.matricule = i.matricule "
+        "AND e.matricule NOT IN (SELECT matricule FROM corbeille) "
     )
 
     def rechercher_inscription(self, matricule: str, annee: str) -> Inscription | None:
