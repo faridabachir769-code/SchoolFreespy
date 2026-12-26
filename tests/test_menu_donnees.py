@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from scolarite import menu
 from scolarite.menu import ENTREES, boucle
 from scolarite.registre import RegistreInscriptions
 from scolarite.stockage_sqlite import StockageSqlite
@@ -15,6 +16,8 @@ DONNEES = Path(__file__).resolve().parent.parent / "donnees"
 def lancer(monkeypatch: pytest.MonkeyPatch, saisies: list[str]) -> None:
     """Fait tourner le menu avec des saisies simulées, puis ferme la base."""
     reponses = iter(saisies)
+    monkeypatch.setattr(menu, "_pause", lambda: None)
+    monkeypatch.setattr(menu, "_effacer_ecran", lambda: None)
     monkeypatch.setattr("builtins.input", lambda _invite="": next(reponses))
     stockage = StockageSqlite(":memory:")
     try:
