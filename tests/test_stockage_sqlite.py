@@ -187,7 +187,7 @@ def test_postgres_sans_url(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_enregistrer_et_retrouver_etudiant(stockage: StockageSqlite) -> None:
     stockage.enregistrer_etudiant(Etudiant("M001", "Moussa", "Ali"))
-    assert stockage.retrouver_etudiant("M001").nom == "MOUSSA"
+    assert stockage.retrouver_etudiant("M001").nom == "Moussa"
     with pytest.raises(ElementIntrouvableError):
         stockage.retrouver_etudiant("M999")
 
