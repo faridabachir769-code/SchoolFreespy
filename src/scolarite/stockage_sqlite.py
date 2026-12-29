@@ -18,6 +18,17 @@ CREATE TABLE IF NOT EXISTS etudiant (
     prenom    TEXT NOT NULL CHECK (length(trim(prenom)) > 0)
 );
 
+CREATE TABLE IF NOT EXISTS corbeille (
+    matricule        TEXT PRIMARY KEY REFERENCES etudiant(matricule),
+    date_suppression TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS utilisateur (
+    identifiant TEXT PRIMARY KEY,
+    sel         TEXT NOT NULL,
+    empreinte   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS filiere (
     id    INTEGER PRIMARY KEY AUTOINCREMENT,
     nom   TEXT    NOT NULL UNIQUE CHECK (length(trim(nom)) > 0),
@@ -75,7 +86,9 @@ class StockageSqlite(Stockage):
     def retrouver_etudiant(self, matricule: str) -> Etudiant:
         """Retrouve un étudiant par son matricule."""
         ligne = self._connexion.execute(
-            "SELECT matricule, nom, prenom FROM etudiant WHERE matricule = ?", (matricule,)
+            "SELECT matricule, nom, prenom FROM etudiant WHERE matricule = ? "
+            "AND matricule NOT IN (SELECT matricule FROM corbeille)",
+            (matricule,),
         ).fetchone()
         if ligne is None:
             raise ElementIntrouvableError(f"Aucun étudiant avec le matricule {matricule}.")
@@ -84,7 +97,8 @@ class StockageSqlite(Stockage):
     def lister_etudiants(self) -> list[Etudiant]:
         """Liste tous les étudiants, triés par nom puis prénom."""
         lignes = self._connexion.execute(
-            "SELECT matricule, nom, prenom FROM etudiant ORDER BY nom, prenom"
+            "SELECT matricule, nom, prenom FROM etudiant "
+            "WHERE matricule NOT IN (SELECT matricule FROM corbeille) ORDER BY nom, prenom"
         ).fetchall()
         return [self._ligne_vers_etudiant(ligne) for ligne in lignes]
 
@@ -101,10 +115,61 @@ class StockageSqlite(Stockage):
         if curseur.rowcount == 0:
             raise ElementIntrouvableError(f"Aucun étudiant avec le matricule {etudiant.matricule}.")
 
+    # --- Utilisateurs ---------------------------------------------------
+    def compter_utilisateurs(self) -> int:
+        """Renvoie le nombre de comptes."""
+        return int(self._connexion.execute("SELECT COUNT(*) FROM utilisateur").fetchone()[0])
+
+    def enregistrer_utilisateur(self, identifiant: str, sel: str, empreinte: str) -> None:
+        """Enregistre un compte."""
+        try:
+            with self._connexion:
+                self._connexion.execute(
+                    "INSERT INTO utilisateur (identifiant, sel, empreinte) VALUES (?, ?, ?)",
+                    (identifiant, sel, empreinte),
+                )
+        except sqlite3.Error as erreur:
+            raise StockageError(f"Création du compte refusée : {erreur}") from erreur
+
+    def retrouver_utilisateur(self, identifiant: str) -> tuple[str, str] | None:
+        """Renvoie (sel, empreinte) du compte, ou None."""
+        ligne = self._connexion.execute(
+            "SELECT sel, empreinte FROM utilisateur WHERE identifiant = ?", (identifiant,)
+        ).fetchone()
+        return None if ligne is None else (ligne[0], ligne[1])
+
+    # --- Corbeille ------------------------------------------------------
+    def supprimer_etudiant(self, matricule: str) -> None:
+        """Met un étudiant à la corbeille."""
+        self.retrouver_etudiant(matricule)  # erreur si inconnu ou déjà supprimé
+        with self._connexion:
+            self._connexion.execute(
+                "INSERT INTO corbeille (matricule, date_suppression) VALUES (?, ?)",
+                (matricule, date.today().isoformat()),
+            )
+
+    def restaurer_etudiant(self, matricule: str) -> None:
+        """Sort un étudiant de la corbeille."""
+        with self._connexion:
+            curseur = self._connexion.execute(
+                "DELETE FROM corbeille WHERE matricule = ?", (matricule,)
+            )
+        if curseur.rowcount == 0:
+            raise ElementIntrouvableError(f"Le matricule {matricule} n'est pas dans la corbeille.")
+
+    def lister_corbeille(self) -> list[tuple[Etudiant, str]]:
+        """Liste les étudiants supprimés avec leur date de suppression."""
+        lignes = self._connexion.execute(
+            "SELECT e.matricule, e.nom, e.prenom, c.date_suppression "
+            "FROM corbeille c JOIN etudiant e ON e.matricule = c.matricule ORDER BY e.nom, e.prenom"
+        ).fetchall()
+        return [(self._ligne_vers_etudiant(ligne), ligne[3]) for ligne in lignes]
+
     # --- Inscriptions ---------------------------------------------------
     _SELECT_INSCRIPTION = (
         "SELECT i.id, e.matricule, e.nom, e.prenom, i.filiere_id, i.annee, i.statut "
         "FROM inscription i JOIN etudiant e ON e.matricule = i.matricule "
+        "AND e.matricule NOT IN (SELECT matricule FROM corbeille) "
     )
 
     def rechercher_inscription(self, matricule: str, annee: str) -> Inscription | None:

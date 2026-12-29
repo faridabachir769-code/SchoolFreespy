@@ -30,7 +30,8 @@ def stockage() -> Iterator["StockagePostgres"]:  # type: ignore[name-defined]  #
 
     assert URL is not None
     base = StockagePostgres(URL)
-    base._executer("TRUNCATE versement, inscription, filiere, etudiant RESTART IDENTITY CASCADE")  # noqa: SLF001
+    tables = "utilisateur, versement, inscription, filiere, etudiant"
+    base._executer(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")  # noqa: SLF001
     yield base
     base.fermer()
 
@@ -147,3 +148,12 @@ def test_modifier_statut(stockage) -> None:  # type: ignore[no-untyped-def]
     inscription_id = creer_inscription(stockage)
     stockage.modifier_statut(inscription_id, StatutInscription.VALIDEE)
     assert stockage.retrouver_inscription(inscription_id).statut is StatutInscription.VALIDEE
+
+
+def test_corbeille(stockage) -> None:  # type: ignore[no-untyped-def]
+    creer_inscription(stockage)
+    stockage.supprimer_etudiant("M001")
+    assert stockage.lister_etudiants() == []
+    assert stockage.lister_inscriptions() == []
+    stockage.restaurer_etudiant("M001")
+    assert len(stockage.lister_inscriptions()) == 1

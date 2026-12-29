@@ -256,7 +256,8 @@ def test_fin_de_saisie_quitte_proprement(
 def test_main_avec_base_sqlite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STOCKAGE", "sqlite")  # variables d'environnement temporaires
     monkeypatch.setenv("SQLITE_CHEMIN", str(tmp_path / "m.db"))
-    saisir(monkeypatch, ["0"])
+    saisir(monkeypatch, ["admin", "0"])
+    monkeypatch.setattr(menu, "getpass", lambda _invite="": "secret123")
     assert menu.main() == 0  # code de retour 0 = succès
 
 
@@ -281,3 +282,59 @@ def test_refuser_la_modification_ne_change_rien(
     assert "Aucune modification." in sortie
     assert "Étudiant modifié." not in sortie
     assert registre.stockage.retrouver_etudiant("E001").nom == "Dan Dano"
+
+
+def test_supprimer_avec_confirmation_puis_restaurer(
+    registre: RegistreInscriptions,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    saisir(
+        monkeypatch,
+        [
+            "1", "E001", "Moussa Ali",
+            "4", "Droit", "Droit Public", "1", "1", "50000",
+            "7", "E001", "1", "2026-2027",
+            "16", "E001", "",  # refus : rien ne change
+            "16", "E001", "o",
+        ]
+        + ["0"],
+    )
+    menu.boucle(registre)
+    sortie = capsys.readouterr().out
+    assert "Suppression annulée." in sortie
+    stockage = registre.stockage
+    assert stockage.lister_etudiants() == []
+    assert stockage.lister_inscriptions() == []
+    assert [e.matricule for e, _ in stockage.lister_corbeille()] == ["E001"]
+
+    saisir(monkeypatch, ["1", "E001", "Autre Nom", "17", "E001", "0"])
+    menu.boucle(registre)
+    sortie = capsys.readouterr().out
+    assert "dans la corbeille" in sortie
+    assert "Étudiant restauré." in sortie
+    assert [e.matricule for e in stockage.lister_etudiants()] == ["E001"]
+    assert len(stockage.lister_inscriptions()) == 1
+
+
+def test_connexion_refusee_apres_trois_essais(
+    registre: RegistreInscriptions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saisir(monkeypatch, ["admin", "admin", "admin", "admin", "admin"])
+    mots = iter(["secret123", "secret123", "faux", "faux", "faux", "secret123"])
+    monkeypatch.setattr(menu, "getpass", lambda _invite="": next(mots))
+    assert menu.authentifier(registre.stockage)  # création du compte
+    assert not menu.authentifier(registre.stockage)  # trois mauvais essais
+    assert menu.authentifier(registre.stockage)  # bon mot de passe
+
+
+def test_rechercher_un_etudiant(
+    registre: RegistreInscriptions,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    saisir(monkeypatch, ["1", "E001", "Moussa Ali", "18", "ali mou", "18", "zzz", "0"])
+    menu.boucle(registre)
+    sortie = capsys.readouterr().out
+    assert "E001       Moussa Ali" in sortie
+    assert "Aucun étudiant trouvé." in sortie

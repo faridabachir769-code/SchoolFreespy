@@ -9,11 +9,14 @@ import os  # pour effacer l'écran
 import re  # pour vérifier qu'un libellé ne contient que des lettres
 from collections.abc import Callable  # type « fonction » pour les annotations
 from datetime import date
+from getpass import getpass  # saisie du mot de passe sans l'afficher
 
+from scolarite.authentification import creer_compte, verifier
 from scolarite.erreurs import DonneeInvalideError, ScolariteError
 from scolarite.menu_donnees import ENTREES_DONNEES
 from scolarite.modeles import Etudiant, Filiere
 from scolarite.registre import RegistreInscriptions
+from scolarite.stockage import Stockage
 from scolarite.stockage_postgres import creer_stockage  # choisit SQLite ou PostgreSQL
 
 # Une « Action » = une fonction qui reçoit le registre et ne renvoie rien.
@@ -138,6 +141,10 @@ def ajouter_etudiant(registre: RegistreInscriptions) -> None:
     matricule = _lire("Matricule : ")
     nom, prenom = _lire_nom_prenom("Nom et prénom (ex. Moussa Ali) : ")  # sur une seule ligne
     etudiant = Etudiant(matricule, nom, prenom)  # valide : lettres seulement, majuscule initiale
+    if any(e.matricule == etudiant.matricule for e, _ in registre.stockage.lister_corbeille()):
+        raise DonneeInvalideError(
+            "Ce matricule est dans la corbeille : restaurez l'étudiant (entrée 17)."
+        )
     registre.stockage.enregistrer_etudiant(etudiant)  # écrit dans la base
     print(f"Étudiant ajouté : {etudiant.matricule} {etudiant.nom} {etudiant.prenom}")
 
@@ -164,6 +171,53 @@ def modifier_etudiant(registre: RegistreInscriptions) -> None:
     etudiant.prenom = prenom
     registre.stockage.modifier_etudiant(etudiant)  # sauvegarde en base
     print("Étudiant modifié.")
+
+
+def supprimer_etudiant(registre: RegistreInscriptions) -> None:
+    """Met un étudiant à la corbeille, après confirmation."""
+    etudiant = registre.stockage.retrouver_etudiant(_lire("Matricule : "))  # erreur si inconnu
+    question = (
+        f"Voulez-vous vraiment supprimer {etudiant.nom} {etudiant.prenom} ? "
+        "(o = oui, Entrée = non) : "
+    )
+    if _lire(question).lower() != "o":
+        print("Suppression annulée.")
+        return
+    registre.stockage.supprimer_etudiant(etudiant.matricule)
+    print("Étudiant placé dans la corbeille.")
+
+
+def voir_corbeille(registre: RegistreInscriptions) -> None:
+    """Affiche les étudiants supprimés et propose d'en restaurer un."""
+    supprimes = registre.stockage.lister_corbeille()
+    if not supprimes:
+        print("La corbeille est vide.")
+        return
+    for etudiant, jour in supprimes:
+        print(f"{etudiant.matricule:<10} {etudiant.nom} {etudiant.prenom} (supprimé le {jour})")
+    matricule = _lire("Matricule à restaurer (Entrée = aucun) : ")
+    if matricule:
+        registre.stockage.restaurer_etudiant(matricule)
+        print("Étudiant restauré.")
+
+
+def rechercher_etudiant(registre: RegistreInscriptions) -> None:
+    """Recherche des étudiants par une partie du matricule, du nom ou du prénom."""
+    terme = " ".join(_lire("Matricule, nom ou prénom : ").split()).casefold()
+    if not terme:
+        raise DonneeInvalideError("Saisissez au moins un caractère à rechercher.")
+    trouves = [
+        e
+        for e in registre.stockage.lister_etudiants()
+        if any(
+            terme in texte.casefold()
+            for texte in (e.matricule, f"{e.nom} {e.prenom}", f"{e.prenom} {e.nom}")
+        )
+    ]
+    for e in trouves:
+        print(f"{e.matricule:<10} {e.nom} {e.prenom}")
+    if not trouves:
+        print("Aucun étudiant trouvé.")
 
 
 def ajouter_filiere(registre: RegistreInscriptions) -> None:
@@ -285,6 +339,9 @@ ENTREES: dict[str, tuple[str, Action]] = {
 
 
 ENTREES.update(ENTREES_DONNEES)
+ENTREES["16"] = ("Supprimer un étudiant", supprimer_etudiant)
+ENTREES["17"] = ("Corbeille (voir et restaurer)", voir_corbeille)
+ENTREES["18"] = ("Rechercher un étudiant", rechercher_etudiant)
 
 
 def boucle(registre: RegistreInscriptions) -> None:
@@ -318,6 +375,32 @@ def boucle(registre: RegistreInscriptions) -> None:
             return
 
 
+def authentifier(stockage: Stockage) -> bool:
+    """Écran de connexion : crée le premier compte, sinon laisse trois essais."""
+    _effacer_ecran()
+    print("=== Connexion ===")
+    try:
+        if stockage.compter_utilisateurs() == 0:
+            print("Premier lancement : créez votre compte.")
+            identifiant = _lire("Identifiant : ")
+            mot_de_passe = getpass("Mot de passe (6 caractères minimum) : ")
+            if getpass("Confirmez le mot de passe : ") != mot_de_passe:
+                print("Les deux mots de passe sont différents.")
+                return False
+            creer_compte(stockage, identifiant, mot_de_passe)
+            return True
+        for essais_restants in (2, 1, 0):
+            identifiant = _lire("Identifiant : ")
+            if verifier(stockage, identifiant, getpass("Mot de passe : ")):
+                return True
+            print(f"Identifiant ou mot de passe incorrect. Essais restants : {essais_restants}")
+    except ScolariteError as erreur:
+        print(f"Erreur : {erreur}")
+    except (EOFError, KeyboardInterrupt):
+        print()
+    return False
+
+
 def main() -> int:
     """Point d'entrée de l'application : renvoie le code de retour."""
     try:
@@ -326,6 +409,8 @@ def main() -> int:
         print(f"Erreur : {erreur}")
         return 1  # code de retour 1 = échec
     try:
+        if not authentifier(stockage):
+            return 1
         boucle(RegistreInscriptions(stockage))
     finally:
         stockage.fermer()  # exécuté quoi qu'il arrive : la base est toujours fermée
